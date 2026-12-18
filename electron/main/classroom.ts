@@ -21,6 +21,24 @@ import {loadSettings} from './db/library';
 import type {ClassroomEdit,ClassroomFloatingSnapshot} from '../../src/lib/classroom';
 
 export class ClassroomService {
+  private quickAnswer?:string;
+  private questionTask:Promise<void>|null=null;
+
+  private answerQuestion(record:ClassroomRecord) {
+    if(this.questionTask||this.state!=='recording')return;
+    const last=record.chunks.at(-1)?.text??'';
+    if(!/[？?]|[吗呢]|什么|为什么|怎么|如何|哪[个些里]|多少|能不能|是不是|谁来|还是/.test(last))return;
+    const recent=record.chunks.slice(-31,-1).map(chunk=>chunk.text).join(' / ').slice(-5500);
+    const opening=record.chunks.slice(0,Math.min(8,record.chunks.length-1))
+      .map(chunk=>chunk.text).join(' / ').slice(0,1400);
+    const context=JSON.stringify({opening,recent,latest:last.slice(-1000)});
+    this.questionTask=this.ai.answerClassroomQuestion(context).then(answer=>{
+      if(this.current===record&&answer&&answer!=='NONE')this.quickAnswer=answer;
+    }).catch(()=>{
+      if(this.current===record)this.quickAnswer='课堂问答暂不可用，请检查 AI 服务配置。';
+    }).finally(()=>{this.questionTask=null;});
+  }
+
   private tasks = new ClassroomTasks();
   private child:ChildProcessWithoutNullStreams|null=null;
   private current:ClassroomRecord|null=null;
@@ -34,7 +52,7 @@ export class ClassroomService {
   floating():ClassroomFloatingSnapshot{
     let record=this.current;
     if(!record){const row=(getDb().prepare('SELECT document FROM classroom_records WHERE id=?').get(this.lastRecordId)??getDb().prepare('SELECT document FROM classroom_records ORDER BY updated_at DESC LIMIT 1').get()) as {document:string}|undefined;record=row?validateClassroom(JSON.parse(row.document)):null;}
-    return {title:record?.title??'课堂知识点',state:this.state,summary:record?.summaries.filter(s=>s.text.trim()&&!s.error).at(-1)};
+    return {title:record?.title??'课堂知识点',state:this.state,answer:this.quickAnswer,summary:record?.summaries.filter(s=>s.text.trim()&&!s.error).at(-1)};
   }
   update(id:unknown,value:unknown,updatedAt:unknown){
     if(this.state!=='idle')throw Error('请先结束课堂并等待处理完成后编辑');
@@ -156,6 +174,7 @@ export class ClassroomService {
     if(isSpeechMaintenance())throw Error('语音模型任务正在运行，请完成后开始课堂');
     const release=holdBackgroundWrites();
     const now=new Date().toISOString(),record:ClassroomRecord={id:'class_'+randomUUID(),title:value.trim(),createdAt:now,updatedAt:now,chunks:[],summaries:[],aiEnabled};
+    this.quickAnswer=undefined;
     this.current=record;this.lastRecordId=record.id;this.error='';this.device='';this.state='starting';this.runningState=source==='file'?'importing':'recording';this.queue=Promise.resolve();this.finishing=false;
     this.drain=new Promise(resolve=>{this.resolveDrain=resolve;});
     try {
@@ -163,6 +182,7 @@ export class ClassroomService {
       const script=join(this.runtime(),'worker.py');mkdirSync(this.runtime(),{recursive:true});writeFileSync(script,readFileSync(join(app.getAppPath(),'speech','worker.py')));
       const config=speechConfig();
       const args=[script,'--model',speechModel(),'--engine',config.engine,'--device',config.device,'--source',String(source)];if(file)args.push('--file',file);
+      if(source==='system'&&aiEnabled)args.push('--quick-questions');
       const child=spawn(speechPython(config.engine),args,{windowsHide:true,stdio:['pipe','pipe','pipe'],env:{...process.env,PYTHONUTF8:'1'}});this.child=child;
       let stderr='';child.stderr.on('data',b=>{stderr=(stderr+String(b)).slice(-2000);});
       const lines=createInterface({input:child.stdout});
@@ -176,6 +196,7 @@ export class ClassroomService {
           const row={start:Number(data.start),end:Number(data.end),text:String(data.text)};
           if(row.start<(record.chunks.at(-1)?.end??0)-0.01)throw Error('转写时间顺序无效');
           validateClassroom({...record,chunks:[...record.chunks,row]});record.chunks.push(row);this.save(record);this.schedule(record);
+          if(source==='system'&&aiEnabled)this.answerQuestion(record);
         }
         if(data.type==='error'){this.error=String(data.message).slice(0,2000);child.kill();}
       }catch(e){this.error=e instanceof Error?e.message:String(e);child.kill();}});

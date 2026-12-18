@@ -177,6 +177,9 @@ ipcMain.on(IPC.appCloseReady, (event, result: unknown) => {
 });
 
 async function bootstrap(): Promise<void> {
+  if(app.isPackaged&&process.platform==='win32') {
+    app.setLoginItemSettings({openAtLogin:true});
+  }
   try {
     openDatabase(databaseFile());
   } catch (error) {

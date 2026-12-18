@@ -16,6 +16,7 @@ def main():
     parser.add_argument('--model',required=True)
     parser.add_argument('--engine',choices=['sensevoice','qwen3-asr'],default='sensevoice')
     parser.add_argument('--device',choices=['auto','cpu','cuda'],default='auto')
+    parser.add_argument('--quick-questions',action='store_true')
     parser.add_argument('--benchmark',action='store_true')
     parser.add_argument('--source',choices=['system','microphone','file'],required=True)
     parser.add_argument('--file')
@@ -57,7 +58,7 @@ def main():
         else:
             import sherpa_onnx
             recognizer=sherpa_onnx.OfflineRecognizer.from_sense_voice(model=str(model/'model.int8.onnx'),tokens=str(model/'tokens.txt'),num_threads=4,use_itn=True,provider='cpu')
-    chunk_seconds = 10 if args.engine == 'qwen3-asr' else 20
+    chunk_seconds = 4 if args.quick_questions and args.source == 'system' else (10 if args.engine == 'qwen3-asr' else 20)
     inference_seconds = 0
     audio_seconds = 0
 

@@ -17,7 +17,7 @@ export function transcriptGroups(chunks: ClassroomChunk[]) {
 export interface ClassroomSummary { start: number; end: number; text: string; error?: string;edited?:boolean }
 export interface ClassroomRecord { id: string; title: string; createdAt: string; updatedAt: string; chunks: ClassroomChunk[]; summaries: ClassroomSummary[]; aiEnabled: boolean; awaitingFinalSummary?: boolean; finalSummary?: {markdown:string;noteId?:string;error?:string;outdated?:boolean} }
 export interface ClassroomEdit {title:string;chunkTexts:string[];summaryTexts:string[]}
-export interface ClassroomFloatingSnapshot {title:string;state:ClassroomStatus['state'];summary?:ClassroomSummary}
+export interface ClassroomFloatingSnapshot {title:string;state:ClassroomStatus['state'];summary?:ClassroomSummary;answer?:string}
 export interface ClassroomStatus { installed: boolean; modelLabel?: string; state: 'idle'|'starting'|'recording'|'importing'|'pausing'|'paused'|'resuming'|'stopping'; activeId: string|null; error: string; device: string }
 export interface ClassroomApi {
   finalTask(id:string):Promise<import('./summaryTask').SummaryProgress|null>;
